@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
-from data_agent.agents.data_agent import data_agent
+from backend.src.data_agent.agents.supervisor import data_agent
 
 
 router = APIRouter()

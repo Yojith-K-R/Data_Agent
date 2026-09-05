@@ -1,4 +1,4 @@
-from langchain.messages import HumanMessage
+from langchain_core.messages import HumanMessage
 from langgraph.graph import START, StateGraph, END
 from data_agent.models.schema import DataAgentState, RouterSchema
 from data_agent.llm.llm_pick import llm_pick
