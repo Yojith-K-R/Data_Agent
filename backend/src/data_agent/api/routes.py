@@ -1,8 +1,9 @@
+from data_agent.agents.supervisor import data_agent
 from fastapi import APIRouter, HTTPException
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
-from backend.src.data_agent.agents.supervisor import data_agent
+
 
 
 router = APIRouter()
@@ -37,7 +38,7 @@ def query(request: QueryRequest):
         response = data_agent.invoke(initial_state)
 
         final_message = response["messages"][-1].content
-        route = response["routerResponse"]
+        route = "sql"
         generated_sql_query=response["generated_sql_query"]
         return QueryResponse(
             answer=final_message,
