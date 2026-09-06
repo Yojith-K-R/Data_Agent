@@ -8,7 +8,10 @@ class AgentState(BaseModel):
     """
     State used by the SQL agent workflow.
     """
-
+    validation_error: str | None = Field(
+    default=None,
+    description="Reason why generated SQL failed validation.",
+    )
     messages: Annotated[list[BaseMessage], add_messages] = Field(
         default_factory=list
     )

@@ -22,6 +22,7 @@ dependencies = [
     "pytest>=9.1.1",
     "python-dotenv>=1.2.3",
     "ruff>=0.16.6",
+    "sqlglot>=30.18.0",
 ]
 
 
