@@ -11,7 +11,8 @@ def create_database_pool() -> AsyncConnectionPool:
         f"port={settings.port} "
         f"dbname={settings.database} "
         f"user={settings.user} "
-        f"password={settings.password}"
+        f"password={settings.password} "
+        "sslmode=require"
     )
 
     return AsyncConnectionPool(
