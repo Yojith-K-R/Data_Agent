@@ -1,0 +1,1031 @@
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\config.py
+==================================================
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "Data Agent API"
+    app_version: str = "0.1.0"
+
+    openai_api_key: str | None = None
+    groq_api_key: str | None = None
+    database_url: str | None = None
+    host : str | None= None
+    port : str | None= None
+    user : str | None= None
+    password : str | None= None
+    database : str | None= None
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\main.py
+==================================================
+from fastapi import FastAPI
+
+from data_agent.api.routes import router
+from data_agent.config import get_settings
+
+
+settings = get_settings()
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+)
+
+app.include_router(router)
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\__init__.py
+==================================================
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\agents\data_agent.py
+==================================================
+from langchain.messages import HumanMessage
+from langgraph.graph import START, StateGraph, END
+from data_agent.models.schema import DataAgentState, RouterSchema
+from data_agent.llm.llm_pick import llm_pick
+
+from typing import Literal
+from data_agent.agents.etl_analyst import etlAgent
+from data_agent.llm.llm_pick import llm_pick
+from data_agent.agents.sql_analyst import sql_agent_workflow
+from data_agent.models.schema import AgentState
+from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage
+from langgraph.graph import StateGraph, START, END
+load_dotenv()
+
+llm=llm_pick('low')
+
+llm_router=llm.with_structured_output(RouterSchema)
+
+# response=llm_router.invoke("I need to extract some data from api and load it into csv")
+
+# print(response.answer)
+
+
+def routerNode(state:DataAgentState):
+    user_question=state.messages[-1].content
+    routerResponse=llm_router.invoke(user_question)
+    state.routerResponse=routerResponse.answer
+
+    return {
+        'routerResponse':routerResponse.answer
+    }
+
+def etl_node(state:DataAgentState):
+    result = etlAgent.invoke(
+                {
+                    "messages": [state.messages[-1]]
+                }
+            )
+        
+    final_message=result['messages'][-1]
+    return {
+        'messages':[final_message]
+    }
+
+
+
+def sql_node(state:DataAgentState):
+    initial_state = AgentState(
+            user_question=state.messages[-1].content
+        )
+    
+    result = sql_agent_workflow.invoke(initial_state)  
+    # print(type(result))
+    print(result['messages'])
+    print("__________")
+    print(result['curated_question'])
+    print("__________")
+    print(result['generated_sql_query'])
+    print("__________")
+    print(result['sql_query_execution_result'])
+    print("__________")
+    print(result['final_answer'])
+
+    final_message=result['messages'][-1]
+    generated_sql_query=result['generated_sql_query']
+    return {
+        'messages':[final_message],
+        'generated_sql_query':generated_sql_query
+    }
+
+def checkRoute(state:DataAgentState)->Literal['sql','etl']:
+    if state.routerResponse=='etl':
+        return 'etl'
+    else:
+        return 'sql'
+
+graph = StateGraph(DataAgentState)
+
+graph.add_node('routerNode',routerNode)
+graph.add_node('etl_node',etl_node)
+graph.add_node('sql_node',sql_node)
+
+graph.add_edge(START,'routerNode')
+graph.add_conditional_edges('routerNode',checkRoute,{
+    'etl':'etl_node',
+    'sql':'sql_node'
+})
+
+graph.add_edge('etl_node',END)
+graph.add_edge('sql_node',END)
+
+data_agent=graph.compile()
+
+
+
+if __name__ == "__main__":
+
+    # intialState={
+    #     'messages':[HumanMessage(content='Show me the top 10 customers based on total payments')]
+        
+    # }
+    intialState={
+        'messages':[HumanMessage(content="I need to extract only the names starting with 'c' from 'extractedData/extracted_data.csv' this  csv file and then save it into the output folder 'transformedData1/transformed.csv'")]
+        
+    }
+    # intialState={
+    #     'messages':[HumanMessage(content="What is agent capable of doing")]
+        
+    # }
+    response=data_agent.invoke(intialState)
+
+    print(response)
+    print(response['messages'][-1].content)
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\agents\etl_analyst.py
+==================================================
+from langchain.messages import HumanMessage
+from langchain_core.tools import tool
+from langgraph.graph import START, StateGraph, END
+from langgraph.prebuilt import ToolNode
+from data_agent.models.schema import ETLAgentSchema
+from data_agent.etl.etl_tools import ETLTools
+from data_agent.llm.llm_pick import llm_pick
+from pathlib import Path
+
+
+@tool
+def extract_load_tool(url:str,format:str,output_folder:str="extractedData")->str:
+    """
+    This tool extracts the data from the API (url) and loads it into the
+    the desired location (output_folder).
+
+    Args:
+        url (str): The API endpoint from which to extract data.
+        output_folder (str): The folder where the extracted data will be saved.
+        format (str): The format in which to save the extracted data (csv, json, parquet).
+    
+    Returns:
+        str: A message indicating the success or failure of the operation.
+
+    """
+    etlTool=ETLTools()
+    result=etlTool.extract_load(url,output_folder,format)
+
+    return result
+
+
+@tool
+def transform_load_context_tool(output_folder:str,output_format:str,user_question:str,input_file_path:str="extractedData/extracted_data.csv",)->str:
+    """
+    This tool transforms the data from the specified file and loads it into the
+    desired location (output_folder).
+
+    Args:
+        input_file_path (str): The path to the file containing the data to be transformed.
+        output_folder (str): The folder where the transformed data will be saved.
+        output_format (str): The format in which to save the transformed data (csv, json, parquet).
+    
+    Returns:
+        str: A message indicating the success or failure of the operation.
+
+    """
+
+    etlTool=ETLTools()
+    input_file_final=Path(__file__).resolve().parent.parent/"data"/"ETL"/input_file_path
+    top_3_rows= etlTool.transform_load_context(input_file_path)
+    # print(f"Top 3 rows\n{top_3_rows}")
+
+    output_folder_final=Path(__file__).resolve().parent.parent/"data"/"ETL"/output_folder
+
+    # print(f"output folder final {output_folder_final}")
+
+    prompt = f"""
+            You are a Python Data Analyst who uses Pandas to analyze data. 
+            You need to provide only the Pandas Code that will help to perform the right ETL operations on the data stored in the file : {input_file_final}
+            as per the user's question. Do not provide any explanation or comments, only
+            the code should be provided. The code should be in a format that can be executed 
+            in a Python environment with Pandas installed. 
+            Don't write anything else than Pandas Code. \n
+            
+            Create the Pandas Dataframe from the data stored in the file : {input_file_final} and then 
+            write the code to transform and save the data at {output_folder_final}.
+            Here's the user's question: {user_question}\n
+            Here's the context of the data you will be analyzing: {top_3_rows}\n
+
+        """
+
+
+    llm=llm_pick("medium")
+
+    response = llm.invoke(prompt).content 
+
+    # Optional Cleaning
+    pandas_code = response.strip().strip('```').strip().lstrip('python').strip()
+
+    # Execute the Pandas code
+    results = etlTool.execute_code(pandas_code)
+
+    return f"The data is transformed and saved at {output_folder_final} in {output_format} format. \n\n Pandas Code Executed: \n {pandas_code} \n\n Execution Result: \n {results}"
+
+
+tools=[extract_load_tool,transform_load_context_tool]
+
+llm=llm_pick('high')
+llm_with_tools = llm.bind_tools(tools)
+
+
+# ==========================================
+# AGENT NODE
+# ==========================================
+
+def agent_node(state: ETLAgentSchema):
+
+    response = llm_with_tools.invoke(
+        state.messages
+    )
+
+    # print(state.messages)
+
+    return {
+        "messages": [response]
+    }
+
+# ==========================================
+# TOOL NODE
+# ==========================================
+
+tool_node = ToolNode(tools)
+
+
+# ==========================================
+# CONDITIONAL ROUTING
+# ==========================================
+
+def should_continue(state: ETLAgentSchema):
+
+    last_message = state.messages[-1]
+
+    if last_message.tool_calls:
+        return "tools"
+
+    return "end"
+
+# ==========================================
+# GRAPH
+# ==========================================
+
+graph = StateGraph(ETLAgentSchema)
+
+
+# Add nodes
+
+graph.add_node(
+    "agent",
+    agent_node
+)
+
+graph.add_node(
+    "tools",
+    tool_node
+)
+
+
+# START → AGENT
+
+graph.add_edge(
+    START,
+    "agent"
+)
+
+
+# AGENT → TOOLS or END
+
+graph.add_conditional_edges(
+    "agent",
+    should_continue,
+    {
+        "tools": "tools",
+        "end": END
+    }
+)
+
+
+# TOOLS → AGENT
+
+graph.add_edge(
+    "tools",
+    "agent"
+)
+
+
+# Compile
+
+etlAgent = graph.compile()
+
+
+if __name__ == "__main__":
+    # ==========================================
+    # RUN
+    # ==========================================
+
+    # result = etlAgent.invoke(
+    #     {
+    #         "messages": [HumanMessage(content="I want to extract the data from the API endpoint 'https://pokeapi.co/api/v2/pokemon' and save it to 'extractedData' folder as csv file")]
+    #     }
+    # )
+    result = etlAgent.invoke(
+        {
+            "messages": [HumanMessage(content="I need to extract only the names starting with 'c' from 'extractedData/extracted_data.csv' this  csv file and then save it into the output folder 'transformedData/transformed.csv'")]
+        }
+    )
+
+    print()
+
+
+    for msg in result['messages']:
+        print(type(msg))
+        print(msg.content)
+        try:
+            print(msg.tool_calls)
+
+        except:
+            print("No tool calls present")
+        print()
+
+
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\agents\sql_analyst.py
+==================================================
+from typing import Literal
+
+from data_agent.llm.llm_pick import llm_pick
+from data_agent.models.schema import AgentState, JudgeSchema
+from data_agent.database.database import DatabaseUtils
+from data_agent.config import get_settings
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.graph import StateGraph, START, END
+
+def curated_question(state: AgentState)-> AgentState:
+    """
+    Generates a curated question based on the original user question and the agent's state.
+
+    Args:
+        state (AgentState): The current state of the agent, containing the original user question and other relevant information.
+
+    Returns:
+        str: The curated question generated by the agent.
+    """
+    
+    # Pick the appropriate LLM based on the desired level
+    llm = llm_pick("low")  # You can change the level to "low", "medium", or "high" as needed
+
+    # Use the LLM to generate a curated question based on the original user question
+    curated_question_response = llm.invoke(f"Please generate a curated question based on the following user question: {state.user_question}")
+
+    # Extract the curated question from the LLM's response
+    state.curated_question = curated_question_response.content.strip()
+    state.messages=[HumanMessage(content=state.curated_question)]
+
+    return state
+
+
+def prompt_query_context(state:AgentState)->AgentState:
+    """Generate a SQL query that will be used to run on the database directly"""
+    settings=get_settings()
+    db_config={
+        'host' : settings.host,
+        'port' : settings.port,
+        'user' : settings.user,
+        'password' : settings.password,
+        'database' : settings.database
+    }
+    db_obj=DatabaseUtils(db_config)
+    schema_info=db_obj.schema_details("public")
+
+    curated_question=state.curated_question
+
+    prompt = f"""
+    You are an SQL analyst agent. Your task is to convert the user's natural language 
+    query into Postgres SQL query that can be executed on the database. You are provided 
+    with the user's original query and the schema details of the database, including
+    table names, column names, data types, and sample data for each table so that 
+    you can understand the structure of the database and generate an accurate SQL query.
+    Unless user explicitly asks for specific number of rows, always limit the output to 10 rows.
+    Note - Just generate the SQL query without any explanation or additional text because
+    this query will be executed directly on the database. So, the output should be SQL
+    ready to be executed without any modifications.  
+    
+    User's Original Query: {curated_question}
+
+    Database Schema Details:
+    {schema_info}
+    
+    """    
+
+    state.prompt_query_context=prompt
+
+    # state.sql_query_execution_result=db_obj.run_sql_query(state.generated_sql_query)
+
+    # print(state)
+    return state
+
+# Generate sql query node
+
+def generate_sql_query(state:AgentState)->AgentState:
+    llm=llm_pick("medium")
+    prompt=state.prompt_query_context
+    response = llm.invoke(prompt)
+
+    state.generated_sql_query = response.content.strip()
+
+    return state
+
+
+# Query validation node
+def is_query_valid(state:AgentState)->AgentState:
+    
+    llm=llm_pick('low')
+    llm_judge=llm.with_structured_output(schema=JudgeSchema)
+
+    sql_query = state.generated_sql_query;
+
+    prompt = f"""
+        You are an SQL Judge for data security. Your task is to determine whether the SQL query is 
+        safe or not. The SQL query should only be used for data retrieval and should not modify the 
+        database in any way. Neither the SQL query nor the prompt should contain any SQL commands that can modify the
+        database, such as INSERT, UPDATE, DELETE, DROP, ALTER, TRUNCATE, CREATE, or any other commands that can change
+        the structure or content of the database. If the SQL query is safe, respond with 'Yes' otherwise respond with 
+        'No'. Additionally, provide comments explaining your decision.
+        Here's the SQL query to evaluate:
+        {sql_query}"""
+
+
+    result=llm_judge.invoke(prompt).model_dump()
+    state.is_safe=result['answer']
+    state.comments=result['comments']
+
+    return state
+
+
+# Cancelled sql query node
+
+def cancelled_query(state:AgentState)->AgentState:
+    comments = state.comments
+
+    state.final_answer = f"The generated SQL query was deemed unsafe to execute. The reason provided by the judge is: {comments}. Therefore, the SQL query will not be executed."
+    state.messages = state.messages + [AIMessage(content=f"{state.final_answer}")]  # Append the final answer to the messages list  
+
+    return state
+
+
+# Execute SQL Query Node
+def execute_sql(state: AgentState) -> AgentState:
+
+    sql_query = state.generated_sql_query
+    settings = get_settings()
+    conn_details = {
+        "host": settings.host,
+        "port": settings.port,
+        "user": settings.user,
+        "password": settings.password,
+        "database": settings.database
+    }
+
+    obj = DatabaseUtils(conn_details)
+
+    execution_result = obj.run_sql_query(sql_query)  # Execute the SQL query on the database
+
+    state.sql_query_execution_result = execution_result
+
+    return state
+
+
+
+# Final answer make up
+
+def final_answer_makeUP(state:AgentState)->AgentState:
+
+    execution_result=state.sql_query_execution_result
+    curated_question=state.curated_question
+
+    llm = llm_pick("low")
+
+    prompt = f"""
+    You are an SQL analyst agent. Your task is to provide a final answer to the user based on the
+    execution result of the SQL query and the user's original question. The final answer should be
+    concise, clear, and directly address the user's query. Avoid including any SQL code or technical
+    details in the final answer. The final answer should be in a user-friendly format that is easy to
+    understand. If the execution result is empty or does not provide a clear answer to the user's question, explain this in the final answer. \n
+    Here is the execution result: {execution_result} \n
+    Here is the user's original question: {curated_question}
+    """
+
+    llm_response = llm.invoke(prompt).content  # Get the final answer from the LLM
+
+    state.final_answer=llm_response
+    state.messages=[AIMessage(content=llm_response)]
+
+    return state
+
+def check_query_validity(state:AgentState)->Literal["Yes","No"]:
+    if state.is_safe=="Yes":
+        return "Yes"
+    else:
+        return "No"
+
+
+
+# Create the graph
+graph = StateGraph(AgentState)
+
+# Add nodes
+graph.add_node("curated_question", curated_question)
+graph.add_node("prompt_query_context", prompt_query_context)
+graph.add_node("generate_sql_query",generate_sql_query)
+graph.add_node("is_query_valid",is_query_valid)
+graph.add_node("cancelled_query",cancelled_query)
+graph.add_node("execute_sql",execute_sql)
+graph.add_node("final_answer_makeUP",final_answer_makeUP)
+
+# Define workflow
+graph.add_edge(START, "curated_question")
+graph.add_edge("curated_question", "prompt_query_context")
+graph.add_edge("prompt_query_context", "generate_sql_query")
+graph.add_edge("generate_sql_query", "is_query_valid")
+
+graph.add_conditional_edges("is_query_valid", check_query_validity,{
+    'Yes':'execute_sql',
+    "No":'cancelled_query'
+})
+
+graph.add_edge("cancelled_query", END)
+graph.add_edge("execute_sql", "final_answer_makeUP")
+graph.add_edge("final_answer_makeUP", END)
+
+
+sql_agent_workflow = graph.compile()
+
+if __name__ == "__main__":
+    # Compile
+    
+
+
+    # Invoke
+    initial_state = AgentState(
+        user_question="Show me the top 10 customers based on total payments"
+    )
+
+    result = sql_agent_workflow.invoke(initial_state)  
+    # print(type(result))
+    print(result['messages'])
+    print("__________")
+    print(result['curated_question'])
+    print("__________")
+    print(result['generated_sql_query'])
+    print("__________")
+    print(result['sql_query_execution_result'])
+    print("__________")
+    print(result['final_answer'])
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\agents\__init__.py
+==================================================
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\api\routes.py
+==================================================
+from fastapi import APIRouter, HTTPException
+from langchain_core.messages import HumanMessage
+from pydantic import BaseModel, Field
+
+from data_agent.agents.data_agent import data_agent
+
+
+router = APIRouter()
+
+
+class QueryRequest(BaseModel):
+    question: str = Field(
+        ...,
+        min_length=1,
+        description="Natural-language question for the data agent.",
+    )
+
+
+class QueryResponse(BaseModel):
+    answer: str
+    generated_sql_query:str|None=None
+    route: str
+
+
+@router.get("/api/v1/health")
+def health_check():
+    return {"status": "ok"}
+
+
+@router.post("/api/v1/query", response_model=QueryResponse)
+def query(request: QueryRequest):
+    initial_state = {
+        "messages": [HumanMessage(content=request.question)]
+    }
+
+    try:
+        response = data_agent.invoke(initial_state)
+
+        final_message = response["messages"][-1].content
+        route = response["routerResponse"]
+        generated_sql_query=response["generated_sql_query"]
+        return QueryResponse(
+            answer=final_message,
+            route=route,
+            generated_sql_query=generated_sql_query
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to process the query.",
+        ) from exc
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\api\__init__.py
+==================================================
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\database\database.py
+==================================================
+import psycopg
+
+
+class DatabaseUtils:
+    def __init__(self, db_config):
+        self.db_config = db_config
+
+        try:
+            self.connection = psycopg.connect(
+                host=db_config["host"],
+                port=db_config["port"],
+                user=db_config["user"],
+                password=db_config["password"],
+                database=db_config["database"],
+            )
+
+        except Exception as e:
+            print(f"Error connecting to the database: {e}")
+            self.connection = None
+            
+
+    def schema_details(self,schema_name):
+
+        connection=self.connection
+        cursor=connection.cursor()
+
+        schema_context=""
+
+        if cursor is None:
+            print("Database connection is not established.")
+            return None
+
+        try:
+            cursor.execute("SELECT table_name from information_schema.tables where table_schema = %s;", (schema_name,))
+
+            tables = cursor.fetchall()
+            # print(tables)
+
+            for table in tables:
+                table_name=table[0]
+                # Now i need to get the columns of this table
+                schema_context+=f"These are the complete information for the table {table_name} \n"
+
+                cursor.execute("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = %s",(table_name,))
+                columns=cursor.fetchall()
+                schema_context+=f"Below is the column information \n"
+                for col in columns:
+                    column_name, data_type=col
+                    schema_context+=f"{column_name} : {data_type}\n"
+
+                #now need to get the sample information
+                cursor.execute(f"SELECT * FROM {schema_name}.{table_name} LIMIT 5;")
+                sample_data=cursor.fetchall()
+                # print(sample_data)
+                schema_context+=f"Below is the sample data from the table \n"
+                for row in sample_data:
+                    schema_context=f"{schema_context}  {row},\n"
+
+                schema_context+="\n\n\n\n"
+
+            return schema_context
+
+
+        except Exception as e:
+            print(f"Error retrieving schema details: {e}")
+            return None
+        
+        finally:
+            if cursor:
+                cursor.close()
+            if connection:
+                connection.close()
+
+    def run_sql_query(self,query):
+        # print(self.connection)
+        connection=self.connection
+        cursor=connection.cursor()
+        try:
+            
+            cursor.execute(query)
+            result=cursor.fetchall()
+            return str(result)   
+
+        except Exception as e:
+            print(f"Error retrieving schema details: {e}")
+            return None
+                
+        finally:
+            
+            if cursor:
+                cursor.close()
+            if connection:
+                connection.close()
+
+         
+
+
+
+        
+
+# obj = DatabaseUtils(
+#     {
+#         "host": "localhost",
+#         "port": 5432,
+#         "user": "postgres",
+#         "password": "postgres",
+#         "database": "postgres",
+#     }
+# )
+# res=obj.schema_details('public')
+
+
+
+# with open("schema_details.txt", "w") as f:
+#     f.write(res)
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\database\__init__.py
+==================================================
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\etl\etl_tools.py
+==================================================
+import os
+
+import requests
+import pandas as pd
+from pathlib import Path
+
+class ETLTools:
+    def __init__(self):
+        pass
+
+
+    def extract_load(self,url:str, output_folder:str, format:str):
+        """
+        This tool extracts the data from the API (url) and loads it into the
+        the desired location (output_folder).
+
+        Args:
+            url (str): The API endpoint from which to extract data.
+            output_folder (str): The folder where the extracted data will be saved.
+        
+        Returns:
+            str: A message indicating the success or failure of the operation.
+
+        """
+
+        project_root = Path(__file__).resolve().parent.parent
+        DestinationFolder= project_root /"data"/"ETL"/output_folder
+         
+
+        try:
+            response = requests.get(url)
+            response.raise_for_status()
+            data  = response.json()
+            filename=DestinationFolder/f"extracted_data.{format}"
+            DestinationFolder.mkdir(exist_ok=True)   
+
+            df = pd.json_normalize(data['results'])
+            if format == "csv":
+                df.to_csv(filename, index=False)
+            elif format == "json":
+                df.to_json(filename, orient="records", lines=True)
+            elif format == "parquet":
+                df.to_parquet(filename, index=False)
+            else:
+                return f"Unsupported format: {format}"
+
+            return f"Data successfully extracted and saved to {filename}"
+        except requests.exceptions.RequestException as e:
+            return f"Failed to extract data: {e}"
+
+
+    def transform_load_context(self, file_path1:str):
+        """
+        This tool transforms the data from the specified file and loads it into the
+        desired location (output_folder).
+
+        Args:
+            file_path (str): The path to the file containing the data to be transformed.
+            output_folder (str): The folder where the transformed data will be saved.
+            output_format (str): The format in which to save the transformed data (csv, json, parquet).
+        Returns:
+            str: A message indicating the success or failure of the operation.
+        """
+        path=Path(__file__).resolve().parent.parent
+        file_path=path/"data"/"ETL"/file_path1
+        file_extension = os.path.splitext(file_path)[1].lower()
+        print(f"File extenstion: {file_extension}")
+        try:
+            if file_extension == ".csv":
+                df = pd.read_csv(file_path)
+            elif file_extension == ".json":
+                df = pd.read_json(file_path, lines=True)
+            elif file_extension == ".parquet":
+                df = pd.read_parquet(file_path)
+            else:
+                return f"Unsupported file format: {file_extension}"
+
+            top_3_rows = str(df.head(3))
+            
+            return top_3_rows
+        
+        except Exception as e:
+            print("Unable to read file from the given path")
+
+
+    def execute_code(self,code:str):
+        """
+        This tool executes the provided code and returns the output.
+
+        Args:
+            code (str): The code to be executed.
+        Returns:
+            str: The output of the executed code or an error message if execution fails.
+        """
+
+        try:
+            exec(code)
+            return "Code executed successfully."
+        except Exception as e:
+            return f"Failed to execute code: {e}"  
+
+
+
+
+if __name__ == "__main__":
+    etlTool=ETLTools()
+
+    # print(etlTool.extract_load(url="https://pokeapi.co/api/v2/pokemon/",output_folder="data/ETL",format="csv"))
+    print(etlTool.transform_load_context(file_path1="extracted_data.csv"))
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\etl\__init__.py
+==================================================
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\llm\llm_pick.py
+==================================================
+from langchain_openai import ChatOpenAI
+
+from dotenv import load_dotenv
+
+
+load_dotenv()
+
+
+def llm_pick(level: str):
+    """
+    Pick the appropriate LLM based on the requested level.
+
+    Args:
+        level: "low", "medium", or "high".
+
+    Returns:
+        Configured ChatOpenAI instance.
+    """
+
+    if level.lower() == "low":
+        llm = ChatOpenAI(
+            model_name="gpt-5.6-luna",
+            temperature=0,
+            reasoning_effort="none",
+        )
+
+    elif level.lower() == "medium":
+        llm = ChatOpenAI(
+            model_name="gpt-5.6-terra",
+            temperature=0,
+            reasoning_effort="none",
+        )
+
+    elif level.lower() == "high":
+        llm = ChatOpenAI(
+            model_name="gpt-5.6-sol",
+            temperature=0,
+            reasoning_effort="none",
+        )
+
+    else:
+        raise ValueError(
+            "Invalid level specified. Please choose from "
+            "'low', 'medium', or 'high'."
+        )
+
+    return llm
+
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\llm\__init__.py
+==================================================
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\models\schema.py
+==================================================
+from pydantic import BaseModel, Field
+from typing import Annotated, Literal
+from operator import add
+from langgraph.graph.message import add_messages
+from langchain_core.messages import BaseMessage
+
+class AgentState(BaseModel):
+    """
+    Represents the state of an agent in the system.
+    """
+    messages: Annotated[list[BaseMessage], add_messages] = Field(
+    default_factory=list
+    )
+    user_question: str = Field(..., description="The original user question that the agent will respond to.")
+    curated_question:str| None = Field(default=None, description="A curated user question that the agent will use to generate a response.")
+    prompt_query_context:str| None = Field(default=None, description="Detailed prompt with sql query context to be used by the agent for generating a response.")
+
+    is_safe:Literal["Yes", "No"]| None = Field(default="No", description="Indicates whether the agent's response is safe or not. Possible values are 'Yes' or 'No'.")
+    comments:str| None=Field(default=None,description="Comments for the query generated")
+    generated_sql_query:str| None = Field(default=None, description="The SQL query generated by the agent based on the curated question and prompt query context.")
+    sql_query_execution_result:str| None = Field(default=None, description="The result of executing the generated SQL query.")
+    final_answer:str| None = Field(default=None, description="The final answer generated by the agent after processing the curated question, prompt query context, and SQL query execution result.")
+
+
+class JudgeSchema(BaseModel):
+    """Judge if the genereated query is suitable for execution or not"""
+
+    answer:Literal['Yes','No']=Field(...,description="Judge if the genereated query is suitable for execution or not,just tell Yes if its safe otherwise No")
+    comments:str=Field(...,description="Just additional comments regarding the query")
+
+
+class ETLAgentSchema(BaseModel):
+    """Represent the schema for the ETL Agent"""
+    messages:Annotated[list[BaseMessage], add_messages]=Field(...,description="the message list to be processed by the etl agent")
+
+
+class RouterSchema(BaseModel):
+    answer:Literal['sql','etl']=Field(...,description="This the router that will decide wheather to go to sql agent or etl analyst agent based on the user question")
+    comments:str=Field(...,description="Additional comments upon the decision")
+
+class DataAgentState(BaseModel):
+    messages:Annotated[list[BaseMessage], add_messages]=Field(...,description="the message list to be processed by the data_agent")
+    routerResponse:Literal['etl','sql']|None=Field(default=None,description="The router response for understading where actually the flow needs to route")
+    generated_sql_query:str|None=Field(default=None, description="The generated query in case of sql node")
+
+==================================================
+FILE: C:\Yojith\AgenticAI\Projects\Data_Agent\backend\src\data_agent\models\__init__.py
+==================================================
+

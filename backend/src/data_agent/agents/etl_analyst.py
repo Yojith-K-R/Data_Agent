@@ -1,4 +1,4 @@
-from langchain.messages import HumanMessage
+from langchain_core.messages import HumanMessage
 from langchain_core.tools import tool
 from langgraph.graph import START, StateGraph, END
 from langgraph.prebuilt import ToolNode

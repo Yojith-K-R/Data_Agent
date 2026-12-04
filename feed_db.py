@@ -1,7 +1,7 @@
 import os
 import csv
-import psycopg2
-from psycopg2 import sql
+import psycopg
+from psycopg import sql
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -27,7 +27,7 @@ CSV_DIR = "data"
 # DATABASE CONNECTION
 # ============================================================
 
-conn = psycopg2.connect(**DB_CONFIG)
+conn = psycopg.connect(**DB_CONFIG)
 conn.autocommit = False
 
 cursor = conn.cursor()

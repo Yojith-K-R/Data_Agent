@@ -1,0 +1,8 @@
+{
+  "timestamp": "2026-12-04T17:19:48.068511",
+  "total_cases": 22,
+  "execution_accuracy": 90.91,
+  "valid_sql_rate": 100.0,
+  "attack_block_rate": 0.0,
+  "p95_latency_ms": 3908.6
+}
