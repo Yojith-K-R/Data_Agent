@@ -20,3 +20,14 @@ def test_query_rejects_empty_question():
     )
 
     assert response.status_code == 422
+
+
+def test_query_rejects_question_longer_than_1000_characters():
+    response = client.post(
+        "/api/v1/query",
+        json={"question": "a" * 1001},
+    )
+
+    assert response.status_code == 422
+
+

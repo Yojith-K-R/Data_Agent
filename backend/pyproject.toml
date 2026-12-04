@@ -16,11 +16,14 @@ dependencies = [
     "langgraph>=1.2.11",
     "openai>=3.3.1",
     "pandas>=3.0.5",
-    "psycopg2>=2.9.12",
+    "psycopg[binary,pool]>=3.3.5",
     "pydantic-settings>=2.15.0",
     "pypdf>=6.16.2",
     "pytest>=9.1.1",
     "python-dotenv>=1.2.3",
+    "ruff>=0.16.6",
+    "slowapi>=0.1.10",
+    "sqlglot>=30.18.0",
 ]
 
 
