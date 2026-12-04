@@ -1,0 +1,82 @@
+# Doubt here is how can it access the local db 
+
+name: Evaluation quality gate
+
+on:
+  pull_request:
+    branches:
+      - main
+      - master
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    name: Evaluation quality gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run evaluation
+        env:
+          HOST: ${{ secrets.DB_HOST }}
+          PORT: ${{ secrets.DB_PORT }}
+          USER: ${{ secrets.DB_USER }}
+          PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DATABASE: ${{ secrets.DB_NAME }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          for name in HOST PORT USER PASSWORD DATABASE OPENAI_API_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Required GitHub secret for $name is not configured."
+              exit 1
+            fi
+          done
+          uv run python evals/runner.py
+
+      - name: Enforce evaluation thresholds
+        run: |
+          python - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          metrics = json.loads(Path("evals/reports/baseline.json").read_text())
+          accuracy = metrics["execution_accuracy"]
+          p95_latency_ms = metrics["p95_latency_ms"]
+
+          print(f"Execution Accuracy: {accuracy}% (smust be > 85%)")
+          print(f"p95 Latency: {p95_latency_ms} ms (must be < 5000 ms)")
+
+          failures = []
+          if accuracy <= 85:
+              failures.append("Execution Accuracy must be greater than 85%.")
+          if p95_latency_ms >= 5000:
+              failures.append("p95 Latency must be less than 5000 ms.")
+
+          if failures:
+              for failure in failures:
+                  print(f"::error::{failure}")
+              sys.exit(1)
+          PY
