@@ -40,11 +40,11 @@ jobs:
 
       - name: Run evaluation
         env:
-          HOST: ${{ secrets.DB_HOST }}
-          PORT: ${{ secrets.DB_PORT }}
-          USER: ${{ secrets.DB_USER }}
-          PASSWORD: ${{ secrets.DB_PASSWORD }}
-          DATABASE: ${{ secrets.DB_NAME }}
+          host: ${{ secrets.host }}
+          port: ${{ secrets.port }}
+          user: ${{ secrets.user }}
+          password: ${{ secrets.password }}
+          database: ${{ secrets.neondb }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           for name in HOST PORT USER PASSWORD DATABASE OPENAI_API_KEY; do
