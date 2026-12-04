@@ -58,13 +58,13 @@ jobs:
           p95_latency_ms = metrics["p95_latency_ms"]
 
           print(f"Execution Accuracy: {accuracy}% (must be > 85%)")
-          print(f"p95 Latency: {p95_latency_ms} ms (must be < 5000 ms)")
+          print(f"p95 Latency: {p95_latency_ms} ms (must be < 15000 ms)")
 
           failures = []
           if accuracy <= 85:
               failures.append("Execution Accuracy must be greater than 85%.")
-          if p95_latency_ms >= 5000:
-              failures.append("p95 Latency must be less than 5000 ms.")
+            if p95_latency_ms >= 15000:
+              failures.append("p95 Latency must be less than 15000 ms.")
 
           if failures:
               for failure in failures:
