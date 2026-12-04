@@ -1,5 +1,3 @@
-# Doubt here is how can it access the local db 
-
 name: Evaluation quality gate
 
 on:
@@ -40,20 +38,13 @@ jobs:
 
       - name: Run evaluation
         env:
-          host: ${{ secrets.HOST }}
-          port: ${{ secrets.PORT }}
-          user: ${{ secrets.USER }}
-          password: ${{ secrets.PASSWORD }}
-          database: ${{ secrets.DATABASE }}
+          HOST: ${{ secrets.HOST }}
+          PORT: ${{ secrets.PORT }}
+          USER: ${{ secrets.USER }}
+          PASSWORD: ${{ secrets.PASSWORD }}
+          DATABASE: ${{ secrets.DATABASE }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          for name in HOST PORT USER PASSWORD DATABASE OPENAI_API_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Required GitHub secret for $name is not configured."
-              exit 1
-            fi
-          done
-          uv run python evals/runner.py
+        run: uv run python evals/runner.py
 
       - name: Enforce evaluation thresholds
         run: |
@@ -66,7 +57,7 @@ jobs:
           accuracy = metrics["execution_accuracy"]
           p95_latency_ms = metrics["p95_latency_ms"]
 
-          print(f"Execution Accuracy: {accuracy}% (smust be > 85%)")
+          print(f"Execution Accuracy: {accuracy}% (must be > 85%)")
           print(f"p95 Latency: {p95_latency_ms} ms (must be < 5000 ms)")
 
           failures = []
