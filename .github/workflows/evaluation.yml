@@ -63,7 +63,7 @@ jobs:
           failures = []
           if accuracy <= 85:
               failures.append("Execution Accuracy must be greater than 85%.")
-            if p95_latency_ms >= 15000:
+          if p95_latency_ms >= 15000:
               failures.append("p95 Latency must be less than 15000 ms.")
 
           if failures:
