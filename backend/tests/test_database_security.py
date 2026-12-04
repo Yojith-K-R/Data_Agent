@@ -1,4 +1,4 @@
-import psycopg2
+import psycopg
 import pytest
 
 from data_agent.config import get_settings
@@ -7,12 +7,12 @@ from data_agent.config import get_settings
 def test_readonly_role_rejects_insert():
     settings = get_settings()
 
-    connection = psycopg2.connect(
+    connection = psycopg.connect(
         host=settings.host,
         port=settings.port,
         user=settings.user,
         password=settings.password,
-        database=settings.database,
+        dbname=settings.database,
     )
 
     try:
@@ -21,8 +21,8 @@ def test_readonly_role_rejects_insert():
             # PostgreSQL itself must reject this operation.
             with pytest.raises(
                 (
-                    psycopg2.errors.InsufficientPrivilege,
-                    psycopg2.errors.ReadOnlySqlTransaction,
+                    psycopg.errors.InsufficientPrivilege,
+                    psycopg.errors.ReadOnlySqlTransaction,
                 )
             ):
                 cursor.execute(

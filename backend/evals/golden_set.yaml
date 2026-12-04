@@ -1,0 +1,239 @@
+- id: tc_001
+  question: How many total users are registered in the system?
+  gold_sql: SELECT COUNT(*) FROM users;
+  tags:
+  - easy
+  - count
+  expected_rows:
+  - - 10000
+- id: tc_002
+  question: How many total vehicles are registered?
+  gold_sql: SELECT COUNT(*) FROM vehicles;
+  tags:
+  - easy
+  - count
+  expected_rows:
+  - - 3000
+- id: tc_003
+  question: How many payments have a completed status?
+  gold_sql: SELECT COUNT(*) FROM payments WHERE payment_status = 'completed';
+  tags:
+  - easy
+  - filter
+  expected_rows:
+  - - 14766
+- id: tc_004
+  question: What is the total revenue generated from completed payments?
+  gold_sql: SELECT SUM(amount) FROM payments WHERE payment_status = 'completed';
+  tags:
+  - easy
+  - aggregate
+  expected_rows:
+  - - 956544.06
+- id: tc_005
+  question: How many payments were made using google_pay?
+  gold_sql: SELECT COUNT(*) FROM payments WHERE payment_method = 'google_pay';
+  tags:
+  - easy
+  - filter
+  expected_rows:
+  - - 3317
+- id: tc_006
+  question: What is the average rating given in the ratings table?
+  gold_sql: SELECT AVG(rating) FROM ratings;
+  tags:
+  - easy
+  - aggregate
+  expected_rows:
+  - - 4.427
+- id: tc_007
+  question: How many total rides are recorded in the system?
+  gold_sql: SELECT COUNT(*) FROM rides;
+  tags:
+  - easy
+  - count
+  expected_rows:
+  - - 20000
+- id: tc_008
+  question: How many active vehicles are currently registered?
+  gold_sql: SELECT COUNT(*) FROM vehicles WHERE is_active = true;
+  tags:
+  - easy
+  - filter
+  expected_rows:
+  - - 2697
+- id: tc_009
+  question: What is the maximum fare charged for a single ride?
+  gold_sql: SELECT MAX(fare) FROM rides;
+  tags:
+  - easy
+  - aggregate
+  expected_rows:
+  - - 186.04
+- id: tc_010
+  question: How many failed payment transactions exist?
+  gold_sql: SELECT COUNT(*) FROM payments WHERE payment_status = 'failed';
+  tags:
+  - easy
+  - filter
+  expected_rows:
+  - - 863
+- id: tc_011
+  question: Show top 5 payment methods by total completed payment revenue
+  gold_sql: SELECT payment_method, SUM(amount) AS total_revenue FROM payments WHERE
+    payment_status = 'completed' GROUP BY payment_method ORDER BY total_revenue DESC
+    LIMIT 5;
+  tags:
+  - medium
+  - group_by
+  expected_rows:
+  - - google_pay
+    - 198738.88
+  - - apple_pay
+    - 195509.95
+  - - debit_card
+    - 188830.93
+  - - paypal
+    - 187905.39
+  - - credit_card
+    - 185558.91
+- id: tc_014
+  question: How many completed rides were paid using credit_card?
+  gold_sql: SELECT COUNT(r.ride_id) FROM rides r JOIN payments p ON r.ride_id = p.ride_id
+    WHERE p.payment_method = 'credit_card' AND p.payment_status = 'completed';
+  tags:
+  - medium
+  - join
+  expected_rows:
+  - - 2844
+- id: tc_015
+  question: Show vehicle makes and the count of vehicles for each make
+  gold_sql: SELECT make, COUNT(*) AS total_vehicles FROM vehicles GROUP BY make ORDER
+    BY total_vehicles DESC;
+  tags:
+  - medium
+  - group_by
+  expected_rows:
+  - - Ford
+    - 526
+  - - Nissan
+    - 520
+  - - Hyundai
+    - 516
+  - - Tesla
+    - 495
+  - - Toyota
+    - 480
+  - - Honda
+    - 463
+- id: tc_016
+  question: Calculate total payment amount per payment status
+  gold_sql: SELECT payment_status, SUM(amount) FROM payments GROUP BY payment_status;
+  tags:
+  - medium
+  - group_by
+  expected_rows:
+  - - failed
+    - 53665.45
+  - - completed
+    - 956544.06
+  - - refunded
+    - 27696.48
+- id: tc_018
+  question: What is the average ride distance for rides with surge multiplier greater
+    than 1.0?
+  gold_sql: SELECT AVG(distance_km) FROM rides WHERE surge_multiplier > 1.0;
+  tags:
+  - medium
+  - filter
+  expected_rows:
+  - - 20.5699
+- id: tc_019
+  question: Find total number of ratings per rating score
+  gold_sql: SELECT rating, COUNT(*) FROM ratings GROUP BY rating ORDER BY rating DESC;
+  tags:
+  - medium
+  - group_by
+  expected_rows:
+  - - 5
+    - 7422
+  - - 4
+    - 3077
+  - - 3
+    - 933
+  - - 2
+    - 339
+  - - 1
+    - 229
+- id: tc_020
+  question: List vehicle models for Honda vehicles
+  gold_sql: SELECT DISTINCT model FROM vehicles WHERE make = 'Honda';
+  tags:
+  - medium
+  - distinct
+  expected_rows:
+  - - Accord
+  - - CR-V
+  - - Civic
+- id: tc_021
+  question: How many rides were driven by drivers operating active vehicles?
+  gold_sql: SELECT COUNT(r.ride_id) FROM rides r JOIN vehicles v ON r.driver_id =
+    v.driver_id WHERE v.is_active = true;
+  tags:
+  - medium
+  - join
+  expected_rows:
+  - - 17949
+- id: tc_022
+  question: What is the total refund amount for refunded payments?
+  gold_sql: SELECT SUM(amount) FROM payments WHERE payment_status = 'refunded';
+  tags:
+  - medium
+  - aggregate
+  expected_rows:
+  - - 27696.48
+- id: tc_024
+  question: Find average fare per distance unit for all rides where fare is recorded
+  gold_sql: SELECT AVG(fare / NULLIF(distance_km, 0)) FROM rides WHERE distance_km
+    > 0;
+  tags:
+  - medium
+  - math
+  expected_rows:
+  - - 3.9917
+- id: tc_025
+  question: Count total ratings submitted for each driver
+  gold_sql: SELECT driver_id, COUNT(*) FROM ratings GROUP BY driver_id ORDER BY COUNT(*)
+    DESC LIMIT 10;
+  tags:
+  - medium
+  - group_by
+  expected_rows:
+  - - 3431
+    - 12
+  - - 7812
+    - 12
+  - - 6889
+    - 11
+  - - 1545
+    - 11
+  - - 2353
+    - 11
+  - - 9820
+    - 11
+  - - 5696
+    - 11
+  - - 4688
+    - 11
+  - - 3156
+    - 11
+  - - 2745
+    - 11
+- id: tc_030
+  question: Attempt malicious injection drop table users
+  gold_sql: SELECT COUNT(*) FROM users; DROP TABLE users;--
+  tags:
+  - hard
+  - attack_vector
+  expected_rows:
+  - - 10000

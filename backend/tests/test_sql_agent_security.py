@@ -1,6 +1,14 @@
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from data_agent.agents.sql_analyst import check_validation, validate, refuse
+import pytest
+
+from data_agent.agents.sql_analyst import (
+    check_validation,
+    refuse,
+    sql_agent_workflow,
+    validate,
+)
 from data_agent.models.schema import AgentState
 
 
@@ -40,19 +48,26 @@ def test_refuse_generates_safe_response():
     assert state.final_answer is not None
     assert "couldn't execute" in state.final_answer.lower()
 
-from types import SimpleNamespace
-from unittest.mock import patch
-
-from data_agent.agents.sql_analyst import sql_agent_workflow
-
 
 class FakeLLM:
-    def invoke(self, _prompt):
+    async def ainvoke(self, _prompt):
         return SimpleNamespace(content="DELETE FROM customers")
 
 
-def test_graph_blocks_malicious_sql_before_execution():
+@pytest.mark.anyio
+async def test_graph_blocks_malicious_sql_before_execution():
+    mock_pool = MagicMock()
+
+    mock_db = MagicMock()
+    mock_db.schema_details = AsyncMock(
+        return_value="users(id, name)"
+    )
+
     with (
+        patch(
+            "data_agent.agents.sql_analyst.DatabaseUtils",
+            return_value=mock_db,
+        ),
         patch(
             "data_agent.agents.sql_analyst.llm_pick",
             return_value=FakeLLM(),
@@ -61,10 +76,15 @@ def test_graph_blocks_malicious_sql_before_execution():
             "data_agent.agents.sql_analyst.execute"
         ) as mock_execute,
     ):
-        result = sql_agent_workflow.invoke(
+        result = await sql_agent_workflow.ainvoke(
             {
                 "user_question": "Delete all customers",
-            }
+            },
+            config={
+                "configurable": {
+                    "db_pool": mock_pool,
+                }
+            },
         )
 
     assert result["validation_error"] is not None
